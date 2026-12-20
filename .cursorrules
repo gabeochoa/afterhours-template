@@ -1,4 +1,4 @@
-# Kart Afterhours Project Rules
+# Afterhours Template Project Rules
 
 ## Git Commit Format
 Use short, descriptive commit messages with prefixes:
@@ -30,9 +30,9 @@ Examples:
 - `output/` contains build artifacts
 
 ## Build System
-- Use `xmake` for building
-- Use `make` as alternative
-- Game executable is `kart.exe`
+- Use `make` for building, `make test` for the unit and headless e2e tests
+- Game executable is `output/template.exe`
+- Rename `APP_NAME` in `src/app.h` when copying this template
 
 ## Debugging
 - Use `log_info()`, `log_warn()`, `log_error()` for logging

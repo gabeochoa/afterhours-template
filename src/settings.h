@@ -1,53 +1,36 @@
-
 #pragma once
 
-#include <memory>
+#include <afterhours/src/plugins/settings.h>
+#include <algorithm>
 
-#include <afterhours/src/plugins/window_manager.h>
+struct GameSettings {
+  int width = 1280;
+  int height = 720;
+  float master_volume = 0.5f;
+  float music_volume = 0.5f;
+  float sfx_volume = 0.5f;
+  bool fullscreen = false;
 
-#include "translation_manager.h"
-#include <afterhours/src/library.h>
-#include <afterhours/src/singleton.h>
+  json to_json() const {
+    return {{"width", width},
+            {"height", height},
+            {"master_volume", master_volume},
+            {"music_volume", music_volume},
+            {"sfx_volume", sfx_volume},
+            {"fullscreen", fullscreen}};
+  }
 
-struct S_Data;
-
-SINGLETON_FWD(Settings)
-struct Settings {
-  SINGLETON(Settings)
-
-  S_Data *data;
-
-  Settings();
-  ~Settings();
-
-  Settings(const Settings &) = delete;
-  void operator=(const Settings &) = delete;
-
-  bool load_save_file(int, int);
-  void write_save_file();
-
-  void reset();
-  void refresh_settings();
-
-  int get_screen_width() const;
-  int get_screen_height() const;
-  void update_resolution(afterhours::window_manager::Resolution);
-
-  float get_music_volume() const;
-  void update_music_volume(float);
-
-  float get_sfx_volume() const;
-  void update_sfx_volume(float);
-
-  float get_master_volume() const;
-  void update_master_volume(float);
-
-  bool &get_fullscreen_enabled();
-  void toggle_fullscreen();
-
-  bool &get_post_processing_enabled();
-  void toggle_post_processing();
-
-  translation_manager::Language get_language() const;
-  void set_language(translation_manager::Language language);
+  static GameSettings from_json(const json &j) {
+    GameSettings data;
+    data.width = std::clamp(j.value("width", data.width), 320, 7680);
+    data.height = std::clamp(j.value("height", data.height), 240, 4320);
+    data.master_volume =
+        std::clamp(j.value("master_volume", data.master_volume), 0.f, 1.f);
+    data.music_volume =
+        std::clamp(j.value("music_volume", data.music_volume), 0.f, 1.f);
+    data.sfx_volume =
+        std::clamp(j.value("sfx_volume", data.sfx_volume), 0.f, 1.f);
+    data.fullscreen = j.value("fullscreen", data.fullscreen);
+    return data;
+  }
 };

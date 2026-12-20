@@ -1,0 +1,13 @@
+wait_frames 3
+expect_text Play
+expect_text Settings
+screenshot menu
+click_text Settings
+wait_frames 3
+expect_text Master volume
+screenshot settings
+click_text Back
+wait_frames 3
+click_text Play
+wait_frames 3
+expect_text Playing. Press Escape to pause.
