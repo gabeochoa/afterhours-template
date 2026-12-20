@@ -1,158 +1,95 @@
-
-#ifdef BACKWARD
-#include "backward/backward.hpp"
-namespace backward {
-backward::SignalHandling sh;
-} // namespace backward
-#endif
-
-#include "game.h"
-//
-#include "argh.h"
-#include "game_state_manager.h"
-#include "preload.h"
+#include "app.h"
+#include "menu.h"
 #include "settings.h"
-#include "sound_systems.h"
-#include "systems/begin_post_processing_shader.h"
-#include "systems/mark_entities_with_shaders.h"
-#include "systems/post_processing_systems.h"
-#include "systems/render_debug_window_info.h"
-#include "systems/render_entities.h"
-#include "systems/render_fps.h"
-#include "systems/render_letterbox_bars.h"
-#include "systems/render_sprites_with_shaders.h"
-#include "systems/render_system_helpers.h"
-#include "systems/tag_shader_render.h"
-#include "systems/update_render_texture.h"
-#include "systems/update_sprite_transform.h"
-#include "ui/ui_systems.h"
-#include <afterhours/src/plugins/animation.h>
-
-// TODO add honking
-
-bool running = true;
-// TODO move into library or somethign
-raylib::RenderTexture2D mainRT;
-raylib::RenderTexture2D screenRT;
-
-using namespace afterhours;
-
-void game() {
-  mainRT = raylib::LoadRenderTexture(Settings::get().get_screen_width(),
-                                     Settings::get().get_screen_height());
-  screenRT = raylib::LoadRenderTexture(Settings::get().get_screen_width(),
-                                       Settings::get().get_screen_height());
-
-  SystemManager systems;
-
-  // debug systems
-  {
-    window_manager::enforce_singletons(systems);
-    ui::enforce_singletons<InputAction>(systems);
-    input::enforce_singletons(systems);
-    texture_manager::enforce_singletons(systems);
-    enforce_ui_singletons(systems);
-  }
-
-  // external plugins
-  {
-    input::register_update_systems(systems);
-    window_manager::register_update_systems(systems);
-  }
-
-  // Fixed update
-  {}
-
-  // normal update
-  {
-    bool create_startup = true;
-    systems.register_update_system([&](float) {
-      if (create_startup) {
-        create_startup = false;
-      }
-    });
-
-    systems.register_update_system(std::make_unique<UpdateSpriteTransform>());
-    systems.register_update_system(std::make_unique<UpdateShaderValues>());
-    systems.register_update_system(std::make_unique<MarkEntitiesWithShaders>());
-    texture_manager::register_update_systems(systems);
-
-    register_sound_systems(systems);
-    register_ui_systems(systems);
-
-    systems.register_update_system(std::make_unique<UpdateRenderTexture>());
-    systems.register_update_system(std::make_unique<MarkEntitiesWithShaders>());
-
-    // renders
-    {
-      systems.register_render_system(std::make_unique<BeginWorldRender>());
-
-      {
-        systems.register_render_system(std::make_unique<BeginCameraMode>());
-        systems.register_render_system(std::make_unique<RenderEntities>());
-        texture_manager::register_render_systems(systems);
-        systems.register_render_system(
-            std::make_unique<RenderSpritesWithShaders>());
-        systems.register_render_system(std::make_unique<EndCameraMode>());
-        // (UI moved to pass 2 so it is after tag shader)
-      }
-      systems.register_render_system(std::make_unique<EndWorldRender>());
-      // pass 2: render mainRT with tag shader into screenRT, then draw UI into
-      // screenRT
-      systems.register_render_system(std::make_unique<BeginTagShaderRender>());
-      ui::register_render_systems<InputAction>(
-          systems, InputAction::ToggleUILayoutDebug);
-      systems.register_render_system(std::make_unique<EndTagShaderRender>());
-      // pass 3: draw to screen with base post-processing shader
-      systems.register_render_system(
-          std::make_unique<BeginPostProcessingRender>());
-      systems.register_render_system(
-          std::make_unique<SetupPostProcessingShader>());
-
-      systems.register_render_system(std::make_unique<RenderScreenToWindow>());
-      systems.register_render_system(
-          std::make_unique<EndPostProcessingShader>());
-      systems.register_render_system(std::make_unique<RenderLetterboxBars>());
-      systems.register_render_system(std::make_unique<RenderFPS>());
-      systems.register_render_system(std::make_unique<RenderDebugWindowInfo>());
-
-      systems.register_render_system(std::make_unique<EndDrawing>());
-      //
-    }
-
-    while (running && !raylib::WindowShouldClose()) {
-      systems.run(raylib::GetFrameTime());
-    }
-
-    std::cout << "Num entities: " << EntityHelper::get_entities().size()
-              << std::endl;
-  }
-}
+#include <afterhours/src/graphics.h>
+#include <afterhours/src/plugins/e2e_testing/app.h>
+#include <afterhours/src/plugins/e2e_testing/ui_commands.h>
+#include <afterhours/src/plugins/files.h>
+#include <afterhours/src/plugins/present.h>
+#include <afterhours/src/plugins/profiling.h>
+#include <cstring>
 
 int main(int argc, char *argv[]) {
+  files::maybe_install_e2e_test_roots(argc, argv);
+  files::init(APP_NAME, "resources");
+  settings::init<GameSettings>(APP_NAME, "settings.json");
+  settings::load<GameSettings>();
+  auto &data = settings::get_data<GameSettings>();
 
-  // if nothing else ends up using this, we should move into preload.cpp
-  argh::parser cmdl(argc, argv, argh::parser::PREFER_PARAM_FOR_UNREG_OPTION);
+  auto e2e = testing::E2EApp::create(
+      argc, argv,
+      [](SystemManager &handlers) {
+        testing::ui_commands::register_ui_commands<DefaultAction>(handlers);
+      },
+      "output/screenshots");
+  if (testing::should_run_e2e(argc, argv) && !e2e)
+    return 1;
 
-  int screenWidth, screenHeight;
-  cmdl({"-w", "--width"}, 1280) >> screenWidth;
-  cmdl({"-h", "--height"}, 720) >> screenHeight;
+  graphics::Config config;
+  config.display = e2e ? e2e->args.display_mode()
+                       : graphics::DisplayMode::Windowed;
+  config.width = data.width;
+  config.height = data.height;
+  config.title = APP_NAME;
+  config.audio = false;
+  if (e2e)
+    e2e->args.apply_to(config);
+  if (!graphics::init(config))
+    return 1;
+  graphics::set_exit_key(0);
+  if (!e2e && data.fullscreen)
+    graphics::toggle_fullscreen();
 
-  // Load savefile first
-  Settings::get().load_save_file(screenWidth, screenHeight);
+  input::add_singleton_components(EntityHelper::createEntity(),
+                                  ui::default_keymap<DefaultAction>());
+  SystemManager systems;
+  input::register_update_systems(systems);
+  ui::setup_with_resolution<>(
+      systems, window_manager::Resolution{config.width, config.height},
+      std::make_unique<Menu>());
+  ui::register_render_systems<DefaultAction>(systems);
 
-  Preload::get() //
-      .init("template")
-      .make_singleton();
-  Settings::get().refresh_settings();
+  profiling::Collector collector;
+  bool profile = false;
+  for (int i = 1; i < argc; ++i)
+    profile = profile || std::strcmp(argv[i], "--profile") == 0;
+  if (profile && !collector.start())
+    log_warn("--profile needs AFTERHOURS_ENABLE_PROFILING=1");
 
-  // if (cmdl[{"-i", "--show-intro"}]) {
-  //   intro();
-  // }
+  while (running && (graphics::is_headless() || !graphics::window_should_close())) {
+    if (e2e) {
+      if (e2e->finished())
+        break;
+      e2e->tick(1.f / 60.f);
+      if (auto script = e2e->runner.current_script())
+        e2e_test_name = script->name;
+    }
+    {
+      AFTERHOURS_PROFILE_ZONE("frame");
+      graphics::begin_frame();
+      graphics::clear_background(imm::ThemeDefaults::get().theme.background);
+      systems.run(e2e ? 1.f / 60.f : graphics::get_frame_time());
+      graphics::end_frame();
+    }
+    if (e2e)
+      e2e->post_render(graphics::get_render_texture());
+    if (!graphics::is_headless()) {
+      graphics::begin_drawing();
+      graphics::clear_background(Color{0, 0, 0, 255});
+      present_render_texture();
+      graphics::end_drawing();
+    }
+    collector.end_frame();
+  }
 
-  game();
-
-  Settings::get().write_save_file();
-
-  return 0;
+  if (profile) {
+    const auto snapshot = collector.snapshot();
+    log_info("profile: {} frames, {:.2f} ms average, {:.2f} ms p99",
+             snapshot.frames, snapshot.average_frame_ms, snapshot.p99_ms);
+  }
+  const int result = e2e ? e2e->finish() : 0;
+  if (!e2e)
+    settings::save<GameSettings>();
+  graphics::shutdown();
+  return result;
 }

@@ -1,176 +1,64 @@
-
-RAYLIB_FLAGS := `pkg-config --cflags raylib`
-RAYLIB_LIB := `pkg-config --libs raylib`
-
-FLAGS = -Wall -Wextra -Wpedantic -Wuninitialized -Wshadow \
-		-Wconversion -g 
-NOFLAGS = -Wno-deprecated-volatile -Wno-missing-field-initializers \
-		  -Wno-c99-extensions -Wno-unused-function -Wno-sign-conversion \
-		  -Wno-implicit-int-float-conversion -Werror
-
-INCLUDES = -Ivendor/ -Isrc/
-LIBS = -L. -Lvendor/ $(RAYLIB_LIB)
-
-H_FILES := $(wildcard src/**/*.h src/**/*.hpp)
-SRC_FILES := $(wildcard src/*.cpp src/**/*.cpp)
-OBJ_DIR := ./output
-OBJ_FILES := $(SRC_FILES:%.cpp=$(OBJ_DIR)/%.o)
-
-DEPENDS := $(patsubst %.cpp,%.d,$(SOURCES))
--include $(DEPENDS)
-
-OUTPUT_FOLDER:= output
-OUTPUT_EXE := $(OUTPUT_FOLDER)/kart.exe
-
-ifeq ($(OS),Windows_NT)
-	RAYLIB_FLAGS := -IF:/RayLib/include
-	RAYLIB_LIB := F:/RayLib/lib/raylib.dll
-
-	# CXX := g++ -std=c++23
-	CXX := F:\llvm-mingw-20241217-msvcrt-x86_64\bin\g++.exe  -std=c++23
-
-	mkdir_cmd = powershell -command "& {&'New-Item' -Path .\ -Name output\resources -ItemType directory -ErrorAction SilentlyContinue}";
-	cp_lib_cmd = powershell -command  "& {&'Copy-Item' .\vendor\raylib\*.dll output -ErrorAction SilentlyContinue}";
-	cp_resources_cmd = powershell -command  "& {&'Copy-Item' .\resources\* output\resources -ErrorAction SilentlyContinue}";
-	run_cmd := powershell -command "& {&'$(OUTPUT_FOLDER)/kart.exe'}";
-	sign_cmd:=
-	COMPILE = $(CXX) $(FLAGS) $(INCLUDES) $(LIBS) src/main.cpp src/settings.cpp src/preload.cpp src/makers.cpp -o $(OUTPUT_EXE) $(sign_cmd) && $(run_cmd)
-else
-	mkdir_cmd = mkdir -p output/resources/
-	cp_lib_cmd = cp vendor/raylib/*.dll output/
-	cp_resources_cmd = cp -r resources/* output/resources/
-	run_cmd := ./${OUTPUT_EXE}
-	sign_cmd := && codesign -s - -f --verbose --entitlements ent.plist $(OUTPUT_EXE)
-	# CXX := /Users/gabeochoa/homebrew/Cellar/gcc/14.2.0_1/bin/g++-14
-	CXX := clang++ -std=c++23 -Wmost -fsanitize=address
-	# CXX := g++-14 -fmax-errors=10 -std=c++23 -DBACKWARD
-	FLAGS = -g $(RAYLIB_FLAGS) -ftime-trace 
-	COMPILE = xmake
+RAYLIB_PREFIX ?= $(shell brew --prefix raylib 2>/dev/null)
+BREW_PREFIX ?= $(shell brew --prefix 2>/dev/null)
+ifeq ($(strip $(RAYLIB_PREFIX)),)
+RAYLIB_PREFIX := /opt/homebrew
+endif
+ifeq ($(strip $(BREW_PREFIX)),)
+BREW_PREFIX := /opt/homebrew
 endif
 
+CXX ?= clang++
+CC ?= clang
+ENABLE_PROFILING ?= 1
+OUTPUT := output
+EXE := $(OUTPUT)/template.exe
+TEST_EXE := $(OUTPUT)/settings_test.exe
 
-.PHONY: all clean output count countall old clean
+FLAGS := -std=c++23 -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
+	-Wno-missing-field-initializers -Wno-sign-conversion \
+	-Wno-implicit-float-conversion -Wno-deprecated-volatile \
+	-DAFTER_HOURS_USE_RAYLIB -DAFTER_HOURS_IMM_UI \
+	-DAFTER_HOURS_ENABLE_E2E_TESTING -DAFTERHOURS_SETTINGS_OUTPUT_JSON \
+	-DFMT_HEADER_ONLY -DAFTERHOURS_ENABLE_PROFILING=$(ENABLE_PROFILING) \
+	-Ivendor -isystem vendor/afterhours/vendor -isystem $(RAYLIB_PREFIX)/include -isystem $(BREW_PREFIX)/include
+LDFLAGS := $(RAYLIB_PREFIX)/lib/libraylib.a -framework OpenGL \
+	-framework CoreFoundation -framework Cocoa -framework IOKit \
+	-framework CoreGraphics -framework CoreVideo -framework QuartzCore \
+	-framework CoreAudio -lobjc
 
+LIBRARY_OBJS := $(OUTPUT)/files.o $(OUTPUT)/settings.o $(OUTPUT)/yyjson.o
+HEADERS := $(wildcard src/*.h src/**/*.h)
 
-$(info SRC_FILES: $(SRC_FILES))
-$(info OBJ_FILES: $(OBJ_FILES))
+.PHONY: all run test e2e check clean
+all: $(EXE)
 
+$(OUTPUT):
+	mkdir -p $@
 
-all: 
-	$(COMPILE) 
+$(OUTPUT)/files.o: vendor/afterhours/src/plugins/files.cpp | $(OUTPUT)
+	$(CXX) $(FLAGS) -c $< -o $@
+$(OUTPUT)/settings.o: vendor/afterhours/src/plugins/settings.cpp | $(OUTPUT)
+	$(CXX) $(FLAGS) -c $< -o $@
+$(OUTPUT)/yyjson.o: vendor/afterhours/vendor/yyjson/yyjson.c | $(OUTPUT)
+	$(CC) -O2 -c $< -o $@
 
-old: $(OUTPUT_EXE)
+$(EXE): src/main.cpp $(HEADERS) $(LIBRARY_OBJS)
+	$(CXX) $(FLAGS) src/main.cpp $(LIBRARY_OBJS) $(LDFLAGS) -o $@
 
-$(OUTPUT_EXE): $(H_FILES) $(OBJ_FILES)
-	$(CXX) $(FLAGS) $(LEAKFLAGS) $(NOFLAGS) $(INCLUDES) $(LIBS) $(OBJ_FILES) -o $(OUTPUT_EXE)
+$(TEST_EXE): tests/settings_test.cpp src/settings.h src/app.h $(LIBRARY_OBJS)
+	$(CXX) $(FLAGS) tests/settings_test.cpp $(LIBRARY_OBJS) $(LDFLAGS) -o $@
 
-$(OBJ_DIR)/%.o: %.cpp makefile
-	$(CXX) $(FLAGS) $(NOFLAGS) $(INCLUDES) -c $< -o $@ -MMD -MF $(@:.o=.d)
+run: $(EXE)
+	./$(EXE)
 
-%.d: %.cpp
-  $(MAKEDEPEND)
+e2e: $(EXE)
+	./$(EXE) --headless --test-script-dir tests/e2e
 
-clean:
-	rm -rf output/src/
-	mkdir output/src
-
-output:
-	$(mkdir_cmd)
-	$(cp_lib_cmd)
-	$(cp_resources_cmd)
-
-sign:
-	codesign -s - -f --verbose --entitlements ent.plist $(OUTPUT_EXE)
-
-run: 
-	$(mkdir_cmd)
-	$(cp_resources_cmd)
-	$(run_cmd)
-
-brawlhalla: 
-	cp $(OUTPUT_EXE) F:\SteamLibrary\steamapps\common\Brawlhalla\Brawlhalla.exe
-
-
-count: 
-	git ls-files | grep "src" | grep -v "resources" | grep -v "vendor" | xargs wc -l | sort -rn | pr -2 -t -w 100
-	make -C vendor/afterhours
-
-countall: 
-	git ls-files | xargs wc -l | sort -rn
-
-cppcheck:
-	cppcheck src/ -Ivendor/afterhours --enable=all --std=c++23 --language=c++ --suppress=noConstructor --suppress=noExplicitConstructor --suppress=useStlAlgorithm --suppress=unusedStructMember --suppress=useInitializationList --suppress=duplicateCondition --suppress=nullPointerRedundantCheck --suppress=cstyleCast
-
-# ClangBuildAnalyzer integration
-cba:
-	@echo "Building with xmake to generate trace data..."
-	xmake build
-	@echo "Analyzing build performance..."
-	ClangBuildAnalyzer --all build/.objs/kart/macosx/arm64/debug/src/ build-analysis.html
-	ClangBuildAnalyzer --analyze build-analysis.html | tee build-analysis.txt
-	@echo ""
-	@echo "Top 5 slowest files to parse:"
-	@head -15 build-analysis.txt | grep -A 10 "Files that took longest to parse" || true
-
-clean-cba:
-	rm -f build-analysis.html build-analysis.txt
-	@echo "Analysis files cleaned"
-
-prof:
-	$(mkdir_cmd)
-	$(cp_resources_cmd)
-	codesign -s - -f --verbose --entitlements ent.plist $(OUTPUT_EXE)
-	rm -rf recording.trace/
-	xctrace record --template 'Time Profiler' --output 'recording.trace' --launch $(OUTPUT_EXE)
-
-leak:
-	$(mkdir_cmd)
-	$(cp_resources_cmd)
-	codesign -s - -f --verbose --entitlements ent.plist $(OUTPUT_EXE)
-	rm -rf recording.trace/
-	xctrace record --template 'Leaks' --output 'recording.trace' --launch $(OUTPUT_EXE)
-
-alloc:
-	$(mkdir_cmd)
-	$(cp_resources_cmd)
-	codesign -s - -f --verbose --entitlements ent.plist $(OUTPUT_EXE)
-	rm -rf recording.trace/
-	xctrace record --template 'Allocations' --output 'recording.trace' --launch $(OUTPUT_EXE)
-
-
-getxm: 
-	powershell -command  "Invoke-Expression (Invoke-Webrequest 'https://xmake.io/psget.text' -UseBasicParsing).Content"
-xm:
-	xmake create -l c++ -t module.binary kart.exe
-
-.PHONY: deps deps-html deps-check deps-dot deps-svg cba clean-cba
-
-deps:
-	cd tools && make run
-
-# Generate DOT files for visualization
-deps-dot:
-	cd tools && ./dependency_graph --src ../src --main ../src/main.cpp --outdir ../output
-
-# Generate SVG files from DOT files (requires graphviz)
-deps-svg:
-	cd tools && ./dependency_graph --src ../src --main ../src/main.cpp --outdir ../output --svg
-
-# Legacy Python target (commented out since Python tool doesn't exist)
-# deps-python:
-# 	python3 tools/dependency_graph.py --src src --main src/main.cpp --outdir build
-
-# Requires graphviz 'dot' on PATH
-deps-html:
-	cd tools && ./dependency_graph --src ../src --main ../src/main.cpp --outdir ../output
-
-# Create or update baseline: cp output/dependency_summary.json tools/dependency_baseline.json
-# Fails if current summary differs from baseline
-deps-check: deps
-	@echo "Checking dependency graph against baseline..."
-	@[ -f tools/dependency_baseline.json ] || (echo "No baseline found at tools/dependency_baseline.json" && exit 2)
-	@diff -u tools/dependency_baseline.json output/dependency_summary.json || (echo "Dependency summary changed. Run 'make deps' and update baseline if intentional." && exit 1)
-
+test: $(TEST_EXE) e2e
+	./$(TEST_EXE)
 
 check:
 	python3 scripts/check_correct.py src
+
+clean:
+	rm -rf $(OUTPUT)

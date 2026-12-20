@@ -8,6 +8,7 @@
 Why these levels: T1 is hook-order semantics (no test/doc in this repo can catch a frame-stale pointer batch; `after()` is the only correct hook). T2: the singleton type already existed — making `should_run` call it removes the stub instead of documenting it. Docs-only would be copied as a comment and ignored.
 
 Commits (local, one per class): `b09e81a` T1 (`once->after` + `scripts/check_correct.py`), `ba06005` T2 (`!is_paused()` + `make check`).
+The shader batch T1 came from is gone with the old template scaffolding; the checker still rejects that shape if a game brings it back.
 Proof: `python3 scripts/check_correct.py src` passes HEAD; on pre-fix files (extract `git show c49f705:src/systems/render_sprites_with_shaders.h` / `pausable_system.h` into a temp `src/`) it exits 1 naming CORRECT-T1/T2 (verified before fixing).
 Not classes (<x2 in this repo, not acted on): submodule/vendor churn (295f49d/60fa286, one migration), UI TODOs.
 Rule table above is the instruction file for this repo; run `make check` before committing.

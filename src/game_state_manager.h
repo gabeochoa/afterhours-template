@@ -1,67 +1,44 @@
 #pragma once
 
-#include <afterhours/ah.h>
-#include <afterhours/src/library.h>
+#include <afterhours/src/singleton.h>
 #include <optional>
 
 SINGLETON_FWD(GameStateManager)
 struct GameStateManager {
   SINGLETON(GameStateManager)
 
-  enum struct GameState {
-    Menu,
-    Playing,
-    Paused,
-  } current_state = GameState::Menu;
+  enum struct GameState { Menu, Playing, Paused } current_state =
+      GameState::Menu;
 
-  enum struct Screen {
-    None, // No Main Menu (ie game active)
-    Main,
-    Settings,
-  } active_screen = Screen::Main;
+  enum struct Screen { None, Main, Settings } active_screen = Screen::Main;
 
-  std::optional<Screen> next_screen = std::nullopt;
+  std::optional<Screen> next_screen;
 
   void start_game() {
     current_state = GameState::Playing;
     active_screen = Screen::None;
   }
-
-  void end_game() {
-    current_state = GameState::Menu;
-    active_screen = Screen::Main;
-  }
-
   void pause_game() {
     if (current_state == GameState::Playing) {
       current_state = GameState::Paused;
+      active_screen = Screen::Main;
     }
   }
-
   void unpause_game() {
     if (current_state == GameState::Paused) {
       current_state = GameState::Playing;
+      active_screen = Screen::None;
     }
   }
-
-  void set_screen(Screen screen) { active_screen = screen; }
-
   void set_next_screen(Screen screen) { next_screen = screen; }
-
-  // Call this at the start of each frame to apply queued screen changes
   void update_screen() {
-    if (next_screen.has_value()) {
-      active_screen = next_screen.value();
+    if (next_screen) {
+      active_screen = *next_screen;
       next_screen = {};
     }
   }
-
-  [[nodiscard]] bool is_game_active() const {
-    return current_state == GameState::Playing;
-  }
   [[nodiscard]] bool is_menu_active() const {
-    return current_state == GameState::Menu ||
-           current_state == GameState::Paused;
+    return current_state != GameState::Playing;
   }
   [[nodiscard]] bool is_paused() const {
     return current_state == GameState::Paused;
